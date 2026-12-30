@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bank Admin Panel</title>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; padding: 20px; max-width: 950px; margin: 0 auto; background: #f4f6f9; color: #333; }
+        h2, h3 { color: #00355F; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin-bottom: 25px; }
+        .stat-card { background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); text-align: center; }
+        .stat-card .count { font-size: 28px; font-weight: bold; color: #004B87; margin-top: 5px; }
+        .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 25px; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #004B87; color: #fff; }
+        tr.user-row { cursor: pointer; }
+        tr.user-row:hover { background: #eef4fa; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; text-transform: capitalize; }
+        .badge-active { background: #d4edda; color: #155724; }
+        .badge-frozen { background: #f8d7da; color: #721c24; }
+        .badge-under { background: #fff3cd; color: #856404; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input, select { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+        button { background: #004B87; color: white; padding: 10px 16px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        button:hover { background: #00355F; }
+        button.secondary { background: #6c757d; }
+        button.secondary:hover { background: #545b62; }
+        #status-msg { margin-top: 15px; padding: 10px; border-radius: 4px; display: none; text-align: center; }
+        .hint { font-size: 12px; color: #555; margin-top: 6px; }
+    </style>
+</head>
+<body>
+    <h2>Admin Dashboard</h2>
+
+    <div class="stats-grid">
+        <div class="stat-card"><div>Total Users</div><div class="count" id="total-users">0</div></div>
+        <div class="stat-card"><div>Active</div><div class="count" id="active-users" style="color: #155724;">0</div></div>
+        <div class="stat-card"><div>Frozen</div><div class="count" id="frozen-users" style="color: #721c24;">0</div></div>
+        <div class="stat-card"><div>Under Review</div><div class="count" id="review-users" style="color: #856404;">0</div></div>
+    </div>
+
+    <div class="card">
+        <h3>Users List (Click a row to edit)</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Business Savings</th>
+                    <th>Business Checking</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="users-table-body">
+                <tr><td colspan="6">Loading users...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card" id="edit-panel">
+        <h3 id="form-title">Create / Edit User Account</h3>
+        <form id="admin-form">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" required>
+                </div>
+                <div class="form-group">
+                    <label for="password">Password (required for new users; leave blank to keep existing)</label>
+                    <input type="password" id="password" autocomplete="new-password">
+                </div>
+                <div class="form-group">
+                    <label for="role">Role</label>
+                    <select id="role">
+                        <option value="user">User</option>
+                        <option value="admin">Admin</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="savingsBalance">Business Savings ($)</label>
+                    <input type="number" min="0" step="0.01" id="savingsBalance" required>
+                </div>
+                <div class="form-group">
+                    <label for="checkingBalance">Business Checking ($)</label>
+                    <input type="number" min="0" step="0.01" id="checkingBalance" required>
+                </div>
+                <div class="form-group">
+                    <label for="status">Account Status</label>
+                    <select id="status">
+                        <option value="active">Active</option>
+                        <option value="frozen">Frozen</option>
+                        <option value="under review">Under Review</option>
+                        <option value="pending approval">Pending Approval</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="adminKey">Optional Admin Key (x-admin-key header)</label>
+                <input type="password" id="adminKey" autocomplete="off" placeholder="Leave blank when signed in with an admin session cookie">
+                <div class="hint">In-memory only for this browser tab; not saved to localStorage.</div>
+            </div>
+            <div class="btn-group">
+                <button type="submit">Save / Update Account</button>
+                <button type="button" class="secondary" id="clear-btn">Clear Form</button>
+                <button type="button" class="secondary" id="logout-btn">Sign Out</button>
+            </div>
+        </form>
+        <div id="status-msg"></div>
+    </div>
+
+    <script>
+        function getBadgeClass(status) {
+            const s = (status || '').toLowerCase();
+            if (s === 'active') return 'badge-active';
+            if (s === 'frozen') return 'badge-frozen';
+            return 'badge-under';
+        }
+
+        function formatMoney(val) {
+            return '$' + Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function getHeaders() {
+            const headers = { 'Content-Type': 'application/json' };
+            const adminKey = document.getElementById('adminKey').value.trim();
+            if (adminKey) headers['x-admin-key'] = adminKey;
+            return headers;
+        }
+
+        function updateStats(users) {
+            document.getElementById('total-users').textContent = users.length;
+            document.getElementById('active-users').textContent = users.filter(u => (u.status || '').toLowerCase() === 'active').length;
+            document.getElementById('frozen-users').textContent = users.filter(u => (u.status || '').toLowerCase() === 'frozen').length;
+            document.getElementById('review-users').textContent = users.filter(u => (u.status || '').toLowerCase() === 'under review').length;
+        }
+
+        function renderTable(users) {
+            const tbody = document.getElementById('users-table-body');
+            if (!users.length) {
+                tbody.innerHTML = '<tr><td colspan="6">No users found.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = '';
+            users.forEach(user => {
+                const tr = document.createElement('tr');
+                tr.className = 'user-row';
+                const status = user.status || 'active';
+
+                const usernameCell = document.createElement('td');
+                usernameCell.textContent = user.username || '';
+
+                const roleCell = document.createElement('td');
+                roleCell.textContent = user.role || 'user';
+
+                const savingsCell = document.createElement('td');
+                savingsCell.textContent = formatMoney(user.savingsBalance ?? user.balance ?? 0);
+
+                const checkingCell = document.createElement('td');
+                checkingCell.textContent = formatMoney(user.checkingBalance ?? 0);
+
+                const statusCell = document.createElement('td');
+                const badge = document.createElement('span');
+                badge.className = `badge ${getBadgeClass(status)}`;
+                badge.textContent = status;
+                statusCell.appendChild(badge);
+
+                const actionCell = document.createElement('td');
+                const editButton = document.createElement('button');
+                editButton.type = 'button';
+                editButton.textContent = 'Edit';
+                editButton.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    populateForm(user);
+                });
+                actionCell.appendChild(editButton);
+
+                tr.append(usernameCell, roleCell, savingsCell, checkingCell, statusCell, actionCell);
+                tr.addEventListener('click', () => populateForm(user));
+                tbody.appendChild(tr);
+            });
+        }
+
+        function populateForm(user) {
+            document.getElementById('form-title').textContent = `Edit User: ${user.username}`;
+            document.getElementById('username').value = user.username || '';
+            document.getElementById('password').value = '';
+            document.getElementById('role').value = user.role === 'admin' ? 'admin' : 'user';
+            document.getElementById('savingsBalance').value = user.savingsBalance ?? user.balance ?? 0;
+            document.getElementById('checkingBalance').value = user.checkingBalance ?? 0;
+            document.getElementById('status').value = (user.status || 'active').toLowerCase();
+            document.getElementById('edit-panel').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        async function loadUsers() {
+            const tbody = document.getElementById('users-table-body');
+            try {
+                const res = await fetch('/users', { credentials: 'same-origin' });
+                if (res.status === 401 || res.status === 403) {
+                    tbody.innerHTML = '<tr><td colspan="6">Admin session required. Sign in with an admin account first.</td></tr>';
+                    return;
+                }
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const raw = await res.json();
+                const users = Array.isArray(raw) ? raw : Object.values(raw);
+                updateStats(users);
+                renderTable(users);
+            } catch (err) {
+                tbody.innerHTML = '<tr><td colspan="6">Error loading users. Ensure server.js is running at http://127.0.0.1:4050.</td></tr>';
+            }
+        }
+
+        document.getElementById('clear-btn').addEventListener('click', () => {
+            document.getElementById('form-title').textContent = 'Create / Edit User Account';
+            document.getElementById('admin-form').reset();
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', async () => {
+            await fetch('/logout', { method: 'POST', credentials: 'same-origin' });
+            window.location.href = '/';
+        });
+
+        document.getElementById('admin-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                username: document.getElementById('username').value.trim(),
+                password: document.getElementById('password').value,
+                role: document.getElementById('role').value,
+                savingsBalance: Number(document.getElementById('savingsBalance').value),
+                checkingBalance: Number(document.getElementById('checkingBalance').value),
+                status: document.getElementById('status').value
+            };
+
+            const msgDiv = document.getElementById('status-msg');
+            try {
+                const res = await fetch('/update-users', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: getHeaders(),
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json().catch(() => ({}));
+                msgDiv.style.display = 'block';
+                if (res.ok) {
+                    msgDiv.textContent = 'Account saved successfully.';
+                    msgDiv.style.background = '#d4edda';
+                    msgDiv.style.color = '#155724';
+                    await loadUsers();
+                } else {
+                    msgDiv.textContent = data.message || `Failed to update account (HTTP ${res.status}).`;
+                    msgDiv.style.background = '#f8d7da';
+                    msgDiv.style.color = '#721c24';
+                }
+            } catch (err) {
+                msgDiv.style.display = 'block';
+                msgDiv.textContent = 'Network error. Is server.js running at http://127.0.0.1:4050?';
+                msgDiv.style.background = '#f8d7da';
+                msgDiv.style.color = '#721c24';
+            }
+        });
+
+        loadUsers();
+    </script>
+</body>
+</html>
